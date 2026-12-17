@@ -13,12 +13,14 @@ public static class Program
 {
 	private static readonly string StaticUrl = "http://static.ophelionmc.immorrtalz.com:38890/";
 	private static readonly string StaticHttpUser = "ophelion-modpack-manager";
-	private static readonly string StaticHttpPassword = "iditeNahuiP0zhaluista!";
+	private static readonly string StaticHttpPassword = "ophelion-modpack-manager-ub278c!b773!3f77f";
 
 	private static readonly string StaticManifestPath = "modsManifest.json";
 	private static readonly string StaticModsDirPath = "mods/";
 	private static readonly string ModrinthHashesToVersionsEndpoint = "https://api.modrinth.com/v2/version_files"; // POST
-	private static readonly string AuthorGitHub = "https://github.com/immorrtalz";
+
+	public static readonly string AuthorGitHub = "https://github.com/immorrtalz";
+	public static readonly string GitHubRepoName = "OphelionModpackManager";
 
 	private record VersionFilesRequest(
 		[property: JsonPropertyName("hashes")] List<string> Hashes,
@@ -43,17 +45,20 @@ public static class Program
 	private static readonly List<KeyCode> KeyCodes = new()
 	{
 		{ new(ConsoleKey.D1, "1", "Синхронизировать моды", SyncMods) },
+		{ new(ConsoleKey.D0, "0", "Проверить наличие обновлений программы", AppUpdateHelper.CheckForAppUpdate) },
 		{ new(ConsoleKey.Escape, "ESC", "Выход", Exit) }
 	};
 
 	private static async Task Exit() => Environment.Exit(0);
 
-	public static async Task Main()
+	public static async Task Main(string[] args)
 	{
+		await AppUpdateHelper.OnStartup(args);
+
 		Console.Clear();
-		Console.Title = "Ophelion − менеджер модов";
-		PrintLine($"Ophelion − менеджер модов, {GetAppVersion()}\n");
-		PrintLine("P. S. Программа управляет ТОЛЬКО теми модами, которые есть в манифесте, поэтому ваши клиентские моды не будут затронуты.\n\n---\n", ConsoleColor.Gray);
+		Console.Title = "Ophelion - менеджер модов";
+		Logger.Line($"Ophelion - менеджер модов, {GetAppVersion()}\n");
+		Logger.Line("P. S. Программа управляет ТОЛЬКО теми модами, которые есть в манифесте, поэтому ваши клиентские моды не будут затронуты.\n\n---\n", ConsoleColor.Gray);
 
 		PrintKeyCodes();
 
@@ -64,15 +69,17 @@ public static class Program
 			if (pressedKey == keyCode.Key)
 			{
 				try { await keyCode.Callback.Invoke(); }
-				catch (Exception e) { PrintError($"Произошла неизвестная ошибка: {e.Message}"); }
+				catch (Exception e) { Logger.Error($"Произошла неизвестная ошибка: {e.Message}"); }
 				break;
 			}
 		}
+
+		_ = Console.ReadKey(intercept: true).Key;
 	}
 
 	private static async Task SyncMods()
 	{
-		PrintLine("Загрузка манифеста...");
+		Logger.Line("Загрузка манифеста...");
 
 		using var modrinthHttpClient = new HttpClient();
 		using var ophelionStaticHttpClient = new HttpClient();
@@ -92,11 +99,11 @@ public static class Program
 
 		if (manifest is null)
 		{
-			PrintError("Не удалось загрузить манифест модов" + (errorMessage.Length > 0 ? $": {errorMessage}" : ""));
+			Logger.Error("Не удалось загрузить манифест модов" + (errorMessage.Length > 0 ? $": {errorMessage}" : ""));
 			return;
 		}
 
-		PrintLine($"Сопоставление локальных файлов модов с манифестом v{manifest.ManifestVersion}...");
+		Logger.Line($"Сопоставление локальных файлов модов с манифестом v{manifest.ManifestVersion}...");
 
 		List<Mod> localMods = ScanLocalMods(manifest.HashAlgorithm.ToString());
 		List<Mod> missingMods = [];
@@ -111,21 +118,21 @@ public static class Program
 			{
 				if (manifestMod.ShouldNotExist == true || validLocalModExists || localModEntries[0].Hash != manifestMod.Hash)
 				{
-					PrintLine($"Удаление мода `{localModEntries[0].Id}` {localModEntries[0].Version} (" +
+					Logger.Line($"Удаление мода `{localModEntries[0].Id}` {localModEntries[0].Version} (" +
 						(manifestMod.ShouldNotExist == true ? "удалён из модпака"
 							: validLocalModExists ? "дубликат"
-							: "несовпадающий хэш − вероятно, мод имеет другую версию")
+							: "несовпадающий хэш - вероятно, мод имеет другую версию")
 						+ ")...", ConsoleColor.DarkYellow);
 
 					try { File.Delete(Path.Combine(AppContext.BaseDirectory, localModEntries[0].Filename!)); }
-					catch (Exception e) { PrintError($"Не удалось удалить файл `{localModEntries[0].Filename}`: {e.Message}\n\nУдалите этот файл самостоятельно"); }
+					catch (Exception e) { Logger.Error($"Не удалось удалить файл `{localModEntries[0].Filename}`: {e.Message}\n\nУдалите этот файл самостоятельно"); }
 
 					deletedAnyModFiles = true;
 				}
 				else
 				{
 					validLocalModExists = true;
-					PrintLine($"Найден существующий подходящий файл мода `{localModEntries[0].Id}` {localModEntries[0].Version}", ConsoleColor.DarkGreen);
+					Logger.Line($"Найден существующий подходящий файл мода `{localModEntries[0].Id}` {localModEntries[0].Version}", ConsoleColor.DarkGreen);
 				}
 
 				localModEntries.RemoveAt(0);
@@ -137,20 +144,20 @@ public static class Program
 
 		if (missingMods.Count > 0)
 		{
-			PrintLine("\nНедостающие моды:", ConsoleColor.DarkYellow);
+			Logger.Line("\nНедостающие моды:", ConsoleColor.DarkYellow);
 
 			foreach (Mod missingMod in missingMods)
-				PrintLine($"  `{missingMod.Id}` {missingMod.Version}", ConsoleColor.DarkYellow);
+				Logger.Line($"  `{missingMod.Id}` {missingMod.Version}", ConsoleColor.DarkYellow);
 
-			PrintLine();
+			Logger.Line();
 		}
 		else
 		{
-			PrintLine($"\nСинхронизация {(deletedAnyModFiles ? "завершена" : "не требуется")}", ConsoleColor.Green);
+			Logger.Line($"\nСинхронизация {(deletedAnyModFiles ? "завершена" : "не требуется")}", ConsoleColor.Green);
 			return;
 		}
 
-		PrintLine("Получение информации о недостающих модах с Modrinth...");
+		Logger.Line("Получение информации о недостающих модах с Modrinth...");
 
 		modrinthHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"OphelionModpackManager/{GetAppVersion()} ({AuthorGitHub})");
 		VersionFilesRequest request = new([..missingMods.Select(m => m.Hash)], manifest.HashAlgorithm.ToString());
@@ -168,17 +175,17 @@ public static class Program
 
 		if (response is null || !response.IsSuccessStatusCode)
 		{
-			PrintError("Не удалось получить информацию о недостающих модах с Modrinth" + (errorMessage.Length > 0 ? $": {errorMessage}" : ""));
+			Logger.Error("Не удалось получить информацию о недостающих модах с Modrinth" + (errorMessage.Length > 0 ? $": {errorMessage}" : ""));
 			return;
 		}
 
 		await DownloadMods();
 
-		PrintLine("\nСинхронизация завершена", ConsoleColor.Green);
+		Logger.Line("\nСинхронизация завершена", ConsoleColor.Green);
 
 		async Task DownloadMods()
 		{
-			PrintLine("Загрузка модов...\n");
+			Logger.Line("Загрузка модов...\n");
 
 			List<ModrinthFile> modrinthFiles = [..(await response.Content.ReadFromJsonAsync<Dictionary<string, ModrinthVersion>>() ?? [])
 				.SelectMany(version => version.Value.Files)];
@@ -191,28 +198,27 @@ public static class Program
 
 				if (file is null)
 				{
-					PrintLine($"Мод `{mod.Id}` {mod.Version} не был найден на Modrinth, загрузка с сервера Ophelion...", ConsoleColor.DarkYellow);
+					Logger.Line($"Мод `{mod.Id}` {mod.Version} не был найден на Modrinth, загрузка с сервера Ophelion...", ConsoleColor.DarkYellow);
 					filename = mod.Filename!;
 					modFileBytes = await ophelionStaticHttpClient.GetByteArrayAsync(StaticUrl + StaticModsDirPath + mod.Filename);
 				}
 				else
 				{
-					PrintLine($"Загрузка `{mod.Id}` {mod.Version} с Modrinth...");
+					Logger.Line($"Загрузка `{mod.Id}` {mod.Version} с Modrinth...");
 					filename = file.Filename;
 					modFileBytes = await modrinthHttpClient.GetByteArrayAsync(file.Url);
 				}
 
-				using HashAlgorithm hasher = manifest.HashAlgorithm == ModHashAlgorithm.sha1 ? SHA1.Create() : SHA512.Create();
-				string hash = Convert.ToHexStringLower(hasher.ComputeHash(modFileBytes));
+				string hash = Convert.ToHexStringLower(manifest.HashAlgorithm == ModHashAlgorithm.sha1 ? SHA1.HashData(modFileBytes) : SHA512.HashData(modFileBytes));
 
 				if (hash != mod.Hash)
 				{
-					PrintError($"Хэш скачанного `{filename}` не совпал: ожидалось `{mod.Hash}`, получено `{hash}`. Файл пропущен");
+					Logger.Error($"Хэш скачанного `{filename}` не совпал: ожидалось `{mod.Hash}`, получено `{hash}`. Файл пропущен");
 					continue;
 				}
 
 				await File.WriteAllBytesAsync(Path.Combine(AppContext.BaseDirectory, filename), modFileBytes);
-				PrintLine($"Мод `{mod.Id}` {mod.Version} загружен", ConsoleColor.DarkGreen);
+				Logger.Line($"Мод `{mod.Id}` {mod.Version} загружен", ConsoleColor.DarkGreen);
 			}
 		}
 	}
@@ -284,7 +290,7 @@ public static class Program
 		return Convert.ToHexStringLower(hasher.ComputeHash(stream));
 	}
 
-	private static string GetAppVersion()
+	public static string GetAppVersion()
 	{
 		Version? appVersion = Assembly.GetExecutingAssembly().GetName().Version;
 		return appVersion is null ? "unknown_version" : $"v{appVersion.Major}.{appVersion.Minor}.{appVersion.Build}.";
@@ -293,22 +299,8 @@ public static class Program
 	private static void PrintKeyCodes()
 	{
 		foreach (KeyCode keyCode in KeyCodes)
-			PrintLine($"[{keyCode.KeyString}] − {keyCode.Description}", ConsoleColor.Gray);
+			Logger.Line($"[{keyCode.KeyString}] - {keyCode.Description}", ConsoleColor.Gray);
 
-		PrintLine();
-	}
-
-	private static void PrintLine(string message = "", ConsoleColor foregroundColor = ConsoleColor.White, ConsoleColor backgroundColor = ConsoleColor.Black)
-	{
-		Console.ForegroundColor = foregroundColor;
-		Console.BackgroundColor = backgroundColor;
-		Console.WriteLine(message);
-		Console.ForegroundColor = ConsoleColor.White;
-		Console.BackgroundColor = ConsoleColor.Black;
-	}
-
-	private static void PrintError(string message = "")
-	{
-		PrintLine($"[ОШИБКА] {message}", ConsoleColor.Red);
+		Logger.Line();
 	}
 }

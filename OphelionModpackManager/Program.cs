@@ -45,6 +45,7 @@ public static class Program
 	private static readonly List<KeyCode> KeyCodes = new()
 	{
 		{ new(ConsoleKey.D1, "1", "Синхронизировать моды", SyncMods) },
+		// { new(ConsoleKey.D2, "2", "Составить манифест из присутствующих модов", CreateManifest) },
 		{ new(ConsoleKey.D0, "0", "Проверить наличие обновлений программы", AppUpdateHelper.CheckForAppUpdate) },
 		{ new(ConsoleKey.Escape, "ESC", "Выход", Exit) }
 	};
@@ -74,6 +75,7 @@ public static class Program
 			}
 		}
 
+		Logger.Line("\nНажмите любую клавишу для выхода...");
 		_ = Console.ReadKey(intercept: true).Key;
 	}
 

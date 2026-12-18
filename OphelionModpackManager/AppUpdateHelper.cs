@@ -1,21 +1,18 @@
 using System.Diagnostics;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
 namespace OphelionModpackManager;
 
-/* Contents of this class were generated with AI */
+/* Some contents of this class were generated with AI */
 public class AppUpdateHelper
 {
-	private const string UpdateOldSuffix = ".old";
 	private const string ApplyUpdateArg = "--apply-update";
 
 	public static async Task OnStartup(string[] args)
 	{
-		// Elevated helper mode: swap the files and exit, no UI
-		if (args.Length == 2 && args[0] == ApplyUpdateArg)
-			Environment.Exit(TrySwapExecutable(args[1]) ? 0 : 1);
-
-		CleanUpOldExecutable();
+		if (args.Length == 3 && args[0] == ApplyUpdateArg)
+			ApplyUpdate(args[1], args[2]);
 	}
 
 	public static async Task CheckForAppUpdate()
@@ -57,11 +54,12 @@ public class AppUpdateHelper
 			return;
 		}
 
-		string newFilePath = Path.Combine(AppContext.BaseDirectory, releaseAsset.Name);
+		string newFilePath = Path.Combine(AppContext.BaseDirectory, "new_" + releaseAsset.Name);
 		await File.WriteAllBytesAsync(newFilePath, updateFileBytes);
 		Logger.Line($"Файл обновления `{releaseAsset.Name}` загружен", ConsoleColor.DarkGreen);
 
-		await AppUpdateHelper.FinishUpdate(newFilePath);
+		Process.Start(new ProcessStartInfo(newFilePath, [ApplyUpdateArg, Environment.ProcessPath!, newFilePath]) { UseShellExecute = true });
+		Environment.Exit(0);
 	}
 
 	private static async Task<GitHubReleaseAsset?> GetAppUpdateInfo()
@@ -74,7 +72,12 @@ public class AppUpdateHelper
 
 			for (int page = 1;; page++)
 			{
-				string githubApiUrl = $"{Program.AuthorGitHub}/{Program.GitHubRepoName}/releases?per_page=5&page={page}";
+				string githubApiUrl = $"https://api.github.com/repos/immorrtalz/{Program.GitHubRepoName}/releases";
+
+				httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("OphelionModpackManager", Program.GetAppVersion()));
+				httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+				httpClient.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2026-03-10");
+
 				GitHubRelease[]? releases = await httpClient.GetFromJsonAsync<GitHubRelease[]>(githubApiUrl);
 				if (releases is null || releases.Length == 0) return null;
 
@@ -82,7 +85,7 @@ public class AppUpdateHelper
 				{
 					GitHubRelease release = releases[i];
 
-					bool isStable = !release.Prerelease && !release.TagName.ContainsAny(alphabet);
+					bool isStable = !release.Prerelease && !release.TagName.Substring(1).ContainsAny(alphabet);
 					if (!isStable) continue;
 
 					Version releaseVersion = Version.Parse(new string([..release.TagName.Where(c => !alphabet.Contains(c))]));
@@ -115,70 +118,32 @@ public class AppUpdateHelper
 		}
 	}
 
-	public static async Task FinishUpdate(string newFilePath)
+	private static void ApplyUpdate(string oldFilePath, string newFilePath)
 	{
-		if (!TrySwapExecutable(newFilePath))
+		// The previous process may still be shutting down, so retry every 200ms for 10 times
+		for (int i = 0; i < 10 && File.Exists(oldFilePath); i++)
 		{
 			try
 			{
-				using Process? helper = Process.Start(new ProcessStartInfo
+				if (newFilePath.StartsWith("new_") && File.Exists(oldFilePath)) // running a new exe with "new_" prefix to add "old_" prefix to old exe
 				{
-					FileName = Environment.ProcessPath,
-					Arguments = $"{ApplyUpdateArg} \"{newFilePath}\"",
-					UseShellExecute = true,
-					Verb = "runas"
-				});
-
-				helper?.WaitForExit();
-
-				if (helper is null || helper.ExitCode != 0)
+					File.Move(oldFilePath, "old_" + oldFilePath);
+					Process.Start(new ProcessStartInfo("old_" + oldFilePath, [ApplyUpdateArg, "old_" + oldFilePath, newFilePath]) { UseShellExecute = true });
+					Environment.Exit(0);
+				}
+				else if (oldFilePath.StartsWith("old_") && newFilePath.StartsWith("new_"))
 				{
-					Logger.Error("Не удалось заменить текущий файл программы. Удалите его и запустите новый самостоятельно");
-					return;
+					if (newFilePath.StartsWith("new_") && File.Exists(newFilePath)) // running an old exe with "old_" prefix to remove "new_" prefix from new exe
+					{
+						File.Move(newFilePath, newFilePath[4..]);
+						Process.Start(new ProcessStartInfo(newFilePath[4..], [ApplyUpdateArg, oldFilePath, newFilePath[4..]]));
+						Environment.Exit(0);
+					}
+					else if (File.Exists(oldFilePath)) // running a new exe without prefix to remove old exe
+						File.Delete(oldFilePath);
 				}
 			}
-			catch (Exception) { return; } // User declined the UAC prompt
-		}
-
-		Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true });
-		Environment.Exit(0);
-	}
-
-	private static bool TrySwapExecutable(string newFilePath)
-	{
-		string currentPath = Environment.ProcessPath!;
-		string oldPath = currentPath + UpdateOldSuffix;
-
-		try
-		{
-			if (File.Exists(oldPath)) File.Delete(oldPath);
-			File.Move(currentPath, oldPath);
-			File.Move(newFilePath, currentPath);
-			return true;
-		}
-		catch (Exception e) when (e is UnauthorizedAccessException or IOException)
-		{
-			try
-			{
-				// Roll back if only the first move went through
-				if (!File.Exists(currentPath) && File.Exists(oldPath))
-					File.Move(oldPath, currentPath);
-			}
-			catch {}
-
-			return false;
-		}
-	}
-
-	private static void CleanUpOldExecutable()
-	{
-		string oldPath = Environment.ProcessPath + UpdateOldSuffix;
-
-		// The previous process may still be shutting down, so retry every 200ms for 10 times
-		for (int i = 0; i < 10 && File.Exists(oldPath); i++)
-		{
-			try { File.Delete(oldPath); }
-			catch { Thread.Sleep(200); }
+			catch (Exception) { Thread.Sleep(200); }
 		}
 	}
 }
